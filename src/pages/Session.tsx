@@ -3,11 +3,9 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { db, handleFirestoreError, OperationType } from "../firebase";
 import { doc, onSnapshot, updateDoc, collection, setDoc, getDoc } from "firebase/firestore";
 import { motion, AnimatePresence } from "motion/react";
-import { Share2, Check, Users, Play, Tv, Film, ChevronRight, Loader2, Trophy, Star, Music, X, Download, Instagram, Twitter, MessageCircle, Facebook, ArrowRight, Heart, ExternalLink, RefreshCw } from "lucide-react";
+import { Share2, Check, Users, Play, Tv, Film, ChevronRight, Loader2, Trophy, Star, Music, X, Download, Instagram, Twitter, MessageCircle, Facebook, ArrowRight, Heart, ExternalLink, RefreshCw, Copy } from "lucide-react";
 import { cn } from "../lib/utils";
 import confetti from "canvas-confetti";
-import { QRCodeCanvas } from "qrcode.react";
-import { toPng } from "html-to-image";
 
 const GENRES = [
   { id: 28, name: "Action" },
@@ -69,10 +67,7 @@ export default function Session() {
   const [calculating, setCalculating] = useState(false);
   const [drumroll, setDrumroll] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [shareImage, setShareImage] = useState<string | null>(null);
   const [randomBackdrop, setRandomBackdrop] = useState<string | null>(null);
-  const shareCardRef = useRef<HTMLDivElement>(null);
 
   // Feedback Toast State
   const [showFeedbackToast, setShowFeedbackToast] = useState(false);
@@ -81,6 +76,7 @@ export default function Session() {
   const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
   const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
   const feedbackTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isSharingRef = useRef(false);
 
   useEffect(() => {
     const fetchRandomBackdrop = async () => {
@@ -99,16 +95,6 @@ export default function Session() {
     fetchRandomBackdrop();
   }, []);
 
-  useEffect(() => {
-    if (showShareModal) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
-    }
-    return () => {
-      document.body.style.overflow = 'unset';
-    };
-  }, [showShareModal]);
 
   useEffect(() => {
     if (session?.status === "winner") {
@@ -173,9 +159,12 @@ export default function Session() {
         createdAt: new Date().toISOString(),
       });
       setFeedbackSubmitted(true);
-      setTimeout(() => {
-        setShowFeedbackToast(false);
-      }, 2000);
+      setShowFeedbackToast(false);
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'feedback_submitted');
+      }
     } catch (error) {
       console.error("Failed to submit feedback:", error);
     } finally {
@@ -190,6 +179,11 @@ export default function Session() {
 
   const copyLink = () => {
     const url = getShareUrl();
+    // @ts-ignore
+    if (typeof window.gtag === 'function') {
+      // @ts-ignore
+      window.gtag('event', 'share_clicked');
+    }
     navigator.clipboard.writeText(url).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -199,7 +193,14 @@ export default function Session() {
   };
 
   const handleShareInvite = async () => {
+    if (isSharingRef.current) return;
+    
     const url = getShareUrl();
+    // @ts-ignore
+    if (typeof window.gtag === 'function') {
+      // @ts-ignore
+      window.gtag('event', 'share_clicked');
+    }
     const shareData = {
       title: "Join my Movie Night!",
       text: "Help me pick what we watch tonight on WatchWith!",
@@ -207,13 +208,16 @@ export default function Session() {
     };
 
     if (navigator.share) {
+      isSharingRef.current = true;
       try {
         await navigator.share(shareData);
       } catch (err) {
-        if (err instanceof Error && err.name !== 'AbortError') {
+        if (err instanceof Error && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
           console.error("Error sharing:", err);
           copyLink();
         }
+      } finally {
+        isSharingRef.current = false;
       }
     } else {
       copyLink();
@@ -255,6 +259,13 @@ export default function Session() {
   }, [sessionId, userId]);
 
   useEffect(() => {
+    if (session?.status === "waiting" && session?.expectedParticipants === 0 && userId === "creator" && preferences.length > 0) {
+      console.log("Solo night detected, auto-starting picking phase...");
+      startPicking();
+    }
+  }, [session?.status, session?.expectedParticipants, userId, preferences.length]);
+
+  useEffect(() => {
     const shouldFetch = 
       session?.status === "results" && 
       movies.length === 0 && 
@@ -278,6 +289,11 @@ export default function Session() {
         services: [],
         submitted: false,
       });
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'friend_joined');
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `sessions/${sessionId}/preferences/${userId}`);
     } finally {
@@ -320,6 +336,11 @@ export default function Session() {
     if (!sessionId) return;
     try {
       await updateDoc(doc(db, "sessions", sessionId, "preferences", userId), { submitted: true });
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'vote_submitted');
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `sessions/${sessionId}/preferences/${userId}`);
     }
@@ -344,6 +365,12 @@ export default function Session() {
       const recommendedMovies = data.results || [];
       setMovies(recommendedMovies);
       
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'results_viewed');
+      }
+
       // Host saves the initial movie list to the session
       if (userId === "creator") {
         await updateDoc(doc(db, "sessions", sessionId), { 
@@ -452,71 +479,63 @@ export default function Session() {
     await updateDoc(doc(db, "sessions", sessionId), { status: "results" });
   };
 
-  const shareResult = async () => {
-    if (!session?.winner) return;
-    setShowShareModal(true);
+  const handleShare = async () => {
+    if (!session?.winner || isSharingRef.current) return;
     
-    // Wait for modal to render the card
-    setTimeout(async () => {
-      if (shareCardRef.current) {
-        try {
-          const dataUrl = await toPng(shareCardRef.current, {
-            cacheBust: true,
-            pixelRatio: 2,
-          });
-          setShareImage(dataUrl);
-        } catch (err) {
-          console.error("Error generating share image:", err);
-        }
-      }
-    }, 500);
-  };
+    const shareText = `🍿 We're watching ${session.winner.title} tonight! ${session.winner.matchScore}% group match on WatchWith. Pick your next movie night too 👉 ${window.location.origin}`;
+    
+    // @ts-ignore
+    if (typeof window.gtag === 'function') {
+      // @ts-ignore
+      window.gtag('event', 'share_clicked');
+    }
 
-  const handleNativeShare = async () => {
-    if (!session?.winner || !shareImage) return;
-    
-    const blob = await (await fetch(shareImage)).blob();
-    const file = new File([blob], "watchwith-winner.png", { type: "image/png" });
-    
-    const shareData = {
-      title: "Movie Night Winner!",
-      text: `We're watching ${session.winner.title} tonight — ${session.winner.matchScore}% group match on WatchWith!`,
-      files: [file],
-    };
-
-    if (navigator.canShare && navigator.canShare(shareData)) {
+    if (navigator.share) {
+      isSharingRef.current = true;
       try {
-        await navigator.share(shareData);
+        await navigator.share({
+          title: session.winner.title,
+          text: shareText,
+          url: window.location.origin,
+        });
       } catch (err) {
-        console.error("Error sharing:", err);
+        if (err instanceof Error && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+          console.error("Error sharing:", err);
+        }
+      } finally {
+        isSharingRef.current = false;
       }
     } else {
-      // Fallback: download image
-      const link = document.createElement('a');
-      link.download = 'watchwith-winner.png';
-      link.href = shareImage;
-      link.click();
+      copyToClipboard(shareText);
     }
   };
 
-  const socialShare = (platform: string) => {
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const getSocialUrl = (platform: string) => {
+    if (!session?.winner) return "";
+    const shareText = `🍿 We're watching ${session.winner.title} tonight! ${session.winner.matchScore}% group match on WatchWith. Pick your next movie night too 👉 ${window.location.origin}`;
+    const encodedText = encodeURIComponent(shareText);
+    
+    if (platform === 'whatsapp') return `https://wa.me/?text=${encodedText}`;
+    if (platform === 'twitter') return `https://twitter.com/intent/tweet?text=${encodedText}`;
+    return "";
+  };
+
+  const handleSocialShareInvite = (platform: string) => {
     const url = getShareUrl();
-    const text = session?.winner 
-      ? `We're watching ${session.winner.title} tonight — ${session.winner.matchScore}% group match on WatchWith!`
-      : `Join my Movie Night on WatchWith! Help me pick what we watch tonight:`;
+    const text = "Help me pick what we watch tonight on WatchWith!";
+    const encodedText = encodeURIComponent(text + " " + url);
     
     let shareUrl = "";
-    switch (platform) {
-      case 'twitter':
-        shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
-        break;
-      case 'whatsapp':
-        shareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text + " " + url)}`;
-        break;
-      case 'facebook':
-        shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
-        break;
-    }
+    if (platform === 'whatsapp') shareUrl = `https://wa.me/?text=${encodedText}`;
+    else if (platform === 'twitter') shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
+    else if (platform === 'facebook') shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
     
     if (shareUrl) window.open(shareUrl, '_blank');
   };
@@ -600,106 +619,7 @@ export default function Session() {
         <div className="absolute inset-0 bg-black/80 backdrop-blur-[2px]" />
       </div>
 
-      <div className="relative z-10 max-w-4xl mx-auto p-6 pb-24">
-      <AnimatePresence>
-        {showShareModal && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-xl overflow-y-auto pt-8 pb-20 px-4"
-          >
-            <div className="max-w-lg w-full mx-auto space-y-8">
-              <div className="flex justify-between items-center sticky top-0 z-20 bg-black/40 backdrop-blur-md py-4 -mt-4 mb-4">
-                <h3 className="text-xl font-black italic uppercase tracking-tighter">Share the Vibe</h3>
-                <button onClick={() => { setShowShareModal(false); setShareImage(null); }} className="p-2 bg-zinc-900 rounded-full hover:bg-zinc-800 transition-colors">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-
-              {/* The Braggy Card (Hidden from view but used for generation) */}
-              <div className="relative">
-                <div 
-                  ref={shareCardRef}
-                  className="bg-black w-full aspect-[4/5] rounded-[3rem] overflow-hidden border-[12px] border-orange-500 shadow-2xl relative"
-                  style={{ width: '400px', margin: '0 auto' }}
-                >
-                  <img 
-                    src={session.winner.poster} 
-                    className="absolute inset-0 w-full h-full object-cover opacity-60 grayscale-[0.5]" 
-                    referrerPolicy="no-referrer"
-                    crossOrigin="anonymous"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
-                  
-                  <div className="absolute inset-0 p-10 flex flex-col justify-between">
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-mono uppercase tracking-[0.4em] text-orange-500 font-black">Tonight's Selection</p>
-                      <h2 className="text-5xl font-black italic uppercase tracking-tighter leading-[0.85] text-white">
-                        {session.winner.title}
-                      </h2>
-                    </div>
-
-                    <div className="space-y-6">
-                      <div className="space-y-1">
-                        <p className="text-4xl font-black italic uppercase tracking-tighter text-white">
-                          {session.winner.matchScore}% Match
-                        </p>
-                        <p className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">Group Compatibility on WatchWith</p>
-                      </div>
-
-                      <div className="flex items-end justify-between">
-                        <div className="bg-white p-2 rounded-2xl">
-                          <QRCodeCanvas 
-                            value={getShareUrl()} 
-                            size={80}
-                            level="H"
-                            includeMargin={false}
-                          />
-                        </div>
-                        <div className="text-right">
-                          <p className="text-2xl font-black italic uppercase tracking-tighter text-white">WatchWith</p>
-                          <p className="text-[8px] font-mono uppercase tracking-widest text-zinc-500">Scan to join next time</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Overlay loading or preview */}
-                {!shareImage && (
-                  <div className="absolute inset-0 bg-black/50 flex items-center justify-center rounded-[3rem]">
-                    <Loader2 className="w-12 h-12 animate-spin text-orange-500" />
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <button 
-                  onClick={handleNativeShare}
-                  disabled={!shareImage}
-                  className="col-span-2 bg-white text-black py-4 rounded-2xl font-black uppercase tracking-tight flex items-center justify-center gap-2 hover:bg-orange-500 transition-all disabled:opacity-50"
-                >
-                  <Share2 className="w-5 h-5" /> Share to Socials
-                </button>
-                
-                <button onClick={() => socialShare('whatsapp')} className="bg-zinc-900 p-4 rounded-2xl flex flex-col items-center gap-2 border border-zinc-800 hover:border-green-500 transition-colors">
-                  <MessageCircle className="w-6 h-6 text-green-500" />
-                  <span className="text-[10px] font-bold uppercase tracking-widest">WhatsApp</span>
-                </button>
-                <button onClick={() => socialShare('twitter')} className="bg-zinc-900 p-4 rounded-2xl flex flex-col items-center gap-2 border border-zinc-800 hover:border-blue-400 transition-colors">
-                  <Twitter className="w-6 h-6 text-blue-400" />
-                  <span className="text-[10px] font-bold uppercase tracking-widest">Twitter</span>
-                </button>
-              </div>
-
-              <p className="text-center text-zinc-500 text-[10px] font-mono uppercase tracking-widest">
-                Screenshot the card above for Instagram or Snapchat stories!
-              </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="relative z-10 max-w-4xl mx-auto px-5 md:px-6 pb-24">
       <header className="relative flex items-center justify-between mb-12 z-10">
         <Link to="/" className="group hover:opacity-80 transition-opacity relative">
           {/* Ambient Glow behind logo */}
@@ -723,74 +643,76 @@ export default function Session() {
 
       {session.status === "waiting" && (
         <div className="space-y-12">
-          <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-[2rem] relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-8 opacity-10">
-              <Share2 className="w-24 h-24" />
-            </div>
-            <div className="relative z-10">
-              <h3 className="text-2xl font-bold mb-2">Invite your friends</h3>
-              <p className="text-zinc-400 mb-6">Copy this link and send it to the people you want to watch with.</p>
-              
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-2 bg-black rounded-[2rem] border border-zinc-800">
-                <div className="flex-1 px-6 py-4 sm:py-0 text-zinc-500 font-mono text-sm truncate bg-zinc-950/50 rounded-xl sm:bg-transparent">
-                  {getShareUrl()}
-                </div>
-                <div className="flex gap-2 p-1 sm:p-0">
-                  <button 
-                    onClick={copyLink}
-                    className={cn(
-                      "flex-1 sm:flex-none px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2",
-                      copied ? "bg-green-500 text-black" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-                    )}
-                  >
-                    {copied ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4 rotate-[-90deg]" />}
-                    {copied ? "Copied!" : "Copy"}
-                  </button>
-                  <button 
-                    onClick={handleShareInvite}
-                    className="flex-1 sm:flex-none px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest hover:bg-orange-500 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Share2 className="w-4 h-4" /> Share
-                  </button>
-                </div>
+          {session.expectedParticipants !== 0 && (
+            <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-[2rem] relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-8 opacity-10">
+                <Share2 className="w-24 h-24" />
               </div>
+              <div className="relative z-10">
+                <h3 className="text-2xl font-bold mb-2">Invite your friends</h3>
+                <p className="text-zinc-400 mb-6">Copy this link and send it to the people you want to watch with.</p>
+                
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-2 bg-black rounded-[2rem] border border-zinc-800">
+                  <div className="flex-1 px-6 py-4 sm:py-0 text-zinc-500 font-mono text-sm truncate bg-zinc-950/50 rounded-xl sm:bg-transparent">
+                    {getShareUrl()}
+                  </div>
+                  <div className="flex gap-2 p-1 sm:p-0">
+                    <button 
+                      onClick={copyLink}
+                      className={cn(
+                        "flex-1 sm:flex-none px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2",
+                        copied ? "bg-green-500 text-black" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                      )}
+                    >
+                      {copied ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4 rotate-[-90deg]" />}
+                      {copied ? "Copied!" : "Copy"}
+                    </button>
+                    <button 
+                      onClick={handleShareInvite}
+                      className="flex-1 sm:flex-none px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest hover:bg-orange-500 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Share2 className="w-4 h-4" /> Share
+                    </button>
+                  </div>
+                </div>
 
-              <div className="mt-6 flex flex-wrap justify-center gap-4">
-                <button 
-                  onClick={() => socialShare('whatsapp')}
-                  className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-green-500 hover:border-green-500/50 transition-all text-xs font-bold uppercase tracking-widest"
-                >
-                  <MessageCircle className="w-4 h-4" /> WhatsApp
-                </button>
-                <button 
-                  onClick={() => socialShare('twitter')}
-                  className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-blue-400 hover:border-blue-400/50 transition-all text-xs font-bold uppercase tracking-widest"
-                >
-                  <Twitter className="w-4 h-4" /> Twitter
-                </button>
-                <button 
-                  onClick={() => socialShare('facebook')}
-                  className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-blue-600 hover:border-blue-600/50 transition-all text-xs font-bold uppercase tracking-widest"
-                >
-                  <Facebook className="w-4 h-4" /> Facebook
-                </button>
+                <div className="mt-6 flex flex-wrap justify-center gap-4">
+                  <button 
+                    onClick={() => handleSocialShareInvite('whatsapp')}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-green-500 hover:border-green-500/50 transition-all text-xs font-bold uppercase tracking-widest"
+                  >
+                    <MessageCircle className="w-4 h-4" /> WhatsApp
+                  </button>
+                  <button 
+                    onClick={() => handleSocialShareInvite('twitter')}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-blue-400 hover:border-blue-400/50 transition-all text-xs font-bold uppercase tracking-widest"
+                  >
+                    <Twitter className="w-4 h-4" /> Twitter
+                  </button>
+                  <button 
+                    onClick={() => handleSocialShareInvite('facebook')}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-800/50 border border-zinc-700 rounded-full text-zinc-400 hover:text-blue-600 hover:border-blue-600/50 transition-all text-xs font-bold uppercase tracking-widest"
+                  >
+                    <Facebook className="w-4 h-4" /> Facebook
+                  </button>
+                </div>
+                <p className="mt-4 text-[10px] text-zinc-600 font-mono uppercase tracking-widest text-center">
+                  Tip: If friends can't open the link, use the "Share" button in the top right of AI Studio.
+                </p>
               </div>
-              <p className="mt-4 text-[10px] text-zinc-600 font-mono uppercase tracking-widest text-center">
-                Tip: If friends can't open the link, use the "Share" button in the top right of AI Studio.
-              </p>
             </div>
-          </div>
+          )}
 
           <section>
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-xl font-bold flex items-center gap-2">
                 <Users className="text-orange-500" /> 
-                Who's here?
+                {session.expectedParticipants === 0 ? "Solo movie night" : "Who's here?"}
                 <span className="ml-2 px-2 py-0.5 bg-zinc-800 text-zinc-500 text-xs rounded-full">
                   {preferences.length}
                 </span>
               </h3>
-              {session?.expectedParticipants > 0 && (
+              {session?.expectedParticipants > 0 ? (
                 <div className="text-right">
                   <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest mb-1">
                     {preferences.length} of {session.expectedParticipants} friends joined
@@ -802,6 +724,13 @@ export default function Session() {
                       className="h-full bg-orange-500"
                     />
                   </div>
+                </div>
+              ) : session?.expectedParticipants === 0 && (
+                <div className="text-right">
+                  <p className="text-[10px] font-mono text-orange-500 uppercase tracking-widest mb-1">
+                    Solo movie night
+                  </p>
+                  <div className="w-32 h-1 bg-orange-500 rounded-full" />
                 </div>
               )}
             </div>
@@ -840,17 +769,21 @@ export default function Session() {
             <div className="pt-8 border-t border-zinc-900">
               <button 
                 onClick={startPicking} 
-                disabled={preferences.length < 2}
+                disabled={session.expectedParticipants === 0 ? preferences.length < 1 : preferences.length < 2}
                 className={cn(
                   "w-full font-black py-5 rounded-2xl text-xl uppercase tracking-tight flex items-center justify-center gap-3 transition-all",
-                  preferences.length >= 2 
+                  (session.expectedParticipants === 0 ? preferences.length >= 1 : preferences.length >= 2)
                     ? "bg-white text-black hover:bg-orange-500" 
                     : "bg-zinc-900 text-zinc-600 cursor-not-allowed opacity-50"
                 )}
               >
                 Find our movie <ChevronRight className="w-6 h-6" />
               </button>
-              {preferences.length < 2 ? (
+              {session.expectedParticipants === 0 ? (
+                <p className="text-center text-zinc-600 text-[10px] font-mono uppercase tracking-widest mt-4">
+                  Ready to start solo!
+                </p>
+              ) : preferences.length < 2 ? (
                 <p className="text-center text-zinc-600 text-[10px] font-mono uppercase tracking-widest mt-4">
                   Waiting for at least one friend to join...
                 </p>
@@ -952,25 +885,32 @@ export default function Session() {
                 {preferences.every(p => p.submitted) ? "Everyone is Ready!" : "Preferences Submitted!"}
               </h3>
               
-              {session?.expectedParticipants > 0 && (
-                <div className="max-w-xs mx-auto mb-6">
-                  <div className="flex justify-between items-end mb-2">
-                    <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
-                      {preferences.filter(p => p.submitted).length} of {session.expectedParticipants} friends voted
-                    </p>
-                    <p className="text-xs font-bold text-orange-500">
-                      {Math.round(Math.min((preferences.filter(p => p.submitted).length / session.expectedParticipants) * 100, 100))}%
-                    </p>
-                  </div>
-                  <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                    <motion.div 
-                      initial={{ width: 0 }}
-                      animate={{ width: `${Math.min((preferences.filter(p => p.submitted).length / session.expectedParticipants) * 100, 100)}%` }}
-                      className="h-full bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.5)]"
-                    />
-                  </div>
-                </div>
-              )}
+                  {session?.expectedParticipants > 0 ? (
+                    <div className="max-w-xs mx-auto mb-6">
+                      <div className="flex justify-between items-end mb-2">
+                        <p className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
+                          {preferences.filter(p => p.submitted).length} of {session.expectedParticipants} friends voted
+                        </p>
+                        <p className="text-xs font-bold text-orange-500">
+                          {Math.round(Math.min((preferences.filter(p => p.submitted).length / session.expectedParticipants) * 100, 100))}%
+                        </p>
+                      </div>
+                      <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                        <motion.div 
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.min((preferences.filter(p => p.submitted).length / session.expectedParticipants) * 100, 100)}%` }}
+                          className="h-full bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.5)]"
+                        />
+                      </div>
+                    </div>
+                  ) : session?.expectedParticipants === 0 && (
+                    <div className="max-w-xs mx-auto mb-6">
+                      <p className="text-[10px] font-mono text-orange-500 uppercase tracking-widest mb-2">
+                        Solo movie night
+                      </p>
+                      <div className="w-full h-1.5 bg-orange-500 rounded-full shadow-[0_0_10px_rgba(249,115,22,0.5)]" />
+                    </div>
+                  )}
 
               <p className="text-zinc-400">
                 {preferences.every(p => p.submitted) ? "Host can now find the movie." : "Waiting for others to finish..."}
@@ -984,37 +924,56 @@ export default function Session() {
 
               {userId === "creator" && (
                 <div className="mt-8 flex flex-col items-center gap-4">
-                  {preferences.filter(p => p.submitted).length < 2 ? (
-                    <p className="text-zinc-500 font-mono text-[10px] uppercase tracking-widest animate-pulse">
-                      Waiting for at least 2 people to vote...
-                    </p>
-                  ) : session?.expectedParticipants > preferences.filter(p => p.submitted).length ? (
-                    <p className="text-orange-500/60 font-mono text-[10px] uppercase tracking-widest animate-pulse">
-                      Still waiting for {session.expectedParticipants - preferences.filter(p => p.submitted).length} more friends — start now or wait for everyone?
-                    </p>
-                  ) : preferences.every(p => p.submitted) ? (
-                    <div className="bg-green-500/10 border border-green-500/20 px-4 py-2 rounded-full mb-2">
-                      <p className="text-green-500 font-bold text-sm uppercase tracking-tight flex items-center gap-2">
-                        <Check className="w-4 h-4" /> Everyone is ready!
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-zinc-500 font-mono text-[10px] uppercase tracking-widest">
-                      Enough votes to continue!
-                    </p>
-                  )}
-                  <button 
-                    onClick={showResults} 
-                    disabled={preferences.filter(p => p.submitted).length < 2}
-                    className={cn(
-                      "px-12 py-4 font-black rounded-2xl uppercase tracking-tight transition-all",
-                      preferences.filter(p => p.submitted).length >= 2 
-                        ? "bg-orange-500 text-black hover:bg-white scale-110 shadow-[0_0_30px_rgba(249,115,22,0.3)]" 
-                        : "bg-zinc-800 text-zinc-600 cursor-not-allowed opacity-50"
-                    )}
-                  >
-                    Find our movie
-                  </button>
+                  {(() => {
+                    const votedCount = preferences.filter(p => p.submitted).length;
+                    const totalJoined = preferences.length;
+                    const isSolo = session.expectedParticipants === 0;
+
+                    let message = "";
+                    let buttonStyle = "";
+                    let isDisabled = true;
+
+                    if (votedCount === 0) {
+                      message = "Pick your preferences first";
+                      buttonStyle = "bg-zinc-800 text-zinc-600 opacity-50 cursor-not-allowed";
+                      isDisabled = true;
+                    } else if (isSolo || totalJoined === 1) {
+                      message = "Solo movie night — let's go!";
+                      buttonStyle = "bg-orange-500 text-black hover:bg-white scale-110 shadow-[0_0_30px_rgba(249,115,22,0.3)]";
+                      isDisabled = false;
+                    } else if (votedCount === totalJoined) {
+                      message = "Everyone's ready! 🍿";
+                      buttonStyle = "bg-green-500 text-black hover:bg-white scale-110 shadow-[0_0_30px_rgba(34,197,94,0.3)]";
+                      isDisabled = false;
+                    } else {
+                      message = `${votedCount} of ${totalJoined} friends have voted. Start now or wait for everyone?`;
+                      buttonStyle = "bg-orange-500 text-black hover:bg-white scale-110 shadow-[0_0_30px_rgba(249,115,22,0.3)]";
+                      isDisabled = false;
+                    }
+
+                    return (
+                      <>
+                        <div className="flex flex-col items-center gap-2 mb-2">
+                          <p className={cn(
+                            "font-mono text-[10px] uppercase tracking-widest text-center",
+                            votedCount === totalJoined ? "text-green-500" : (votedCount > 0 ? "text-orange-500" : "text-zinc-500")
+                          )}>
+                            {message}
+                          </p>
+                        </div>
+                        <button 
+                          onClick={showResults} 
+                          disabled={isDisabled}
+                          className={cn(
+                            "px-12 py-4 font-black rounded-2xl uppercase tracking-tight transition-all",
+                            buttonStyle
+                          )}
+                        >
+                          Find our movie
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -1026,10 +985,10 @@ export default function Session() {
         <div className="space-y-12">
           <div className="text-center space-y-4">
             <h3 className="text-4xl font-black italic uppercase tracking-tighter text-shadow-premium">
-              Top Picks for Your Group
+              {session.expectedParticipants === 0 ? "Top Picks for You" : "Top Picks for Your Group"}
             </h3>
             <p className="text-zinc-500 font-mono text-xs uppercase tracking-[0.2em]">
-              Based on your collective preferences and streaming services
+              {session.expectedParticipants === 0 ? "Based on your preferences and streaming services" : "Based on your collective preferences and streaming services"}
             </p>
           </div>
 
@@ -1040,8 +999,8 @@ export default function Session() {
                 <Film className="w-6 h-6 text-white absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
               </div>
               <div className="text-center">
-                <p className="text-white font-bold text-lg mb-1">Analyzing group vibes...</p>
-                <p className="text-zinc-500 font-mono text-[10px] uppercase tracking-widest">Fetching the best movies for you</p>
+                <p className="text-white font-bold text-lg mb-1">{session.expectedParticipants === 0 ? "Analyzing your vibes..." : "Analyzing group vibes..."}</p>
+                <p className="text-zinc-500 font-mono text-[10px] uppercase tracking-widest">{session.expectedParticipants === 0 ? "Fetching the best movies for you" : "Fetching the best movies for the group"}</p>
               </div>
             </div>
           ) : (
@@ -1125,7 +1084,7 @@ export default function Session() {
                   </div>
                   <button 
                     onClick={startVoting}
-                    className="bg-white text-black px-16 py-5 rounded-2xl font-black uppercase tracking-tight hover:bg-orange-500 transition-all scale-110 shadow-[0_0_40px_rgba(255,255,255,0.1)]"
+                    className="w-full md:w-auto min-h-[48px] bg-white text-black px-8 py-4 rounded-2xl font-black uppercase tracking-tight hover:bg-orange-500 transition-all md:scale-110 shadow-[0_0_40px_rgba(255,255,255,0.1)]"
                   >
                     Start Voting Round
                   </button>
@@ -1140,11 +1099,13 @@ export default function Session() {
         <div className="space-y-8">
           <div className="text-center space-y-4 mb-12">
             <h3 className="text-4xl font-black italic uppercase tracking-tighter text-shadow-premium">
-              {session.status === "winner" ? "We Have a Winner!" : "Top Picks for Your Group"}
+              {session.status === "winner" 
+                ? (session.expectedParticipants === 0 ? "Your Winner!" : "We Have a Winner!") 
+                : (session.expectedParticipants === 0 ? "Top Picks for You" : "Top Picks for Your Group")}
             </h3>
             {session.status === "voting" && (
               <p className="text-zinc-500 font-mono text-xs uppercase tracking-[0.2em]">
-                Vote for the movie you want to watch tonight
+                {session.expectedParticipants === 0 ? "Vote for the movie you want to watch tonight" : "Vote for the movie you want to watch tonight"}
               </p>
             )}
           </div>
@@ -1160,14 +1121,16 @@ export default function Session() {
                   ))}
                 </div>
                 <span className="font-bold text-sm tracking-tight">
-                  {votes.filter(v => v.movieId).length} of {preferences.length} friends voted
+                  {session.expectedParticipants === 0 
+                    ? (votes.filter(v => v.movieId).length > 0 ? "You've voted!" : "Waiting for your vote...")
+                    : `${votes.filter(v => v.movieId).length} of ${preferences.length} friends voted`}
                 </span>
               </div>
               {userId === "creator" && (
                 <button 
                   onClick={calculateWinner}
                   disabled={calculating || votes.filter(v => v.movieId).length < preferences.length}
-                  className="group relative bg-white text-black px-10 py-4 rounded-[2rem] font-black uppercase tracking-tighter hover:bg-orange-500 transition-all disabled:opacity-50 disabled:grayscale overflow-hidden"
+                  className="w-full md:w-auto min-h-[48px] group relative bg-white text-black px-8 py-4 rounded-[2rem] font-black uppercase tracking-tighter hover:bg-orange-500 transition-all disabled:opacity-50 disabled:grayscale overflow-hidden"
                 >
                   <span className="relative z-10 flex items-center gap-2">
                     {calculating ? <Loader2 className="w-5 h-5 animate-spin" /> : <Trophy className="w-5 h-5" />}
@@ -1194,7 +1157,7 @@ export default function Session() {
                       <span className="bg-orange-500 text-black px-3 py-1 rounded-full text-[10px] font-black uppercase">Winner</span>
                       <span className="text-zinc-400 font-mono text-xs">{session.winner.year}</span>
                     </div>
-                    <h2 className="text-3xl md:text-4xl font-black italic uppercase tracking-tighter mb-2">{session.winner.title}</h2>
+                    <h2 className="text-2xl md:text-4xl font-black italic uppercase tracking-tighter mb-2">{session.winner.title}</h2>
                     <div className="flex flex-row gap-[6px] mb-4">
                       {session.winner.genre_ids?.slice(0, 3).map((id: number) => {
                         const genre = GENRES.find(g => g.id === id);
@@ -1226,14 +1189,44 @@ export default function Session() {
                 </div>
               </motion.div>
               
-              <div className="flex justify-center">
-                <button 
-                  onClick={shareResult}
-                  className="flex items-center gap-2 px-8 py-3 bg-zinc-900 border border-zinc-800 rounded-full text-zinc-400 hover:text-white hover:border-zinc-600 transition-all font-bold text-sm"
-                >
-                  <Share2 className="w-4 h-4" />
-                  Share Result
-                </button>
+              <div className="space-y-4">
+                <div className="flex justify-center">
+                  <button 
+                    onClick={handleShare}
+                    className="flex items-center gap-2 px-8 py-4 bg-orange-500 text-black rounded-2xl font-black uppercase tracking-tight hover:bg-orange-400 transition-all shadow-lg shadow-orange-500/20"
+                  >
+                    <Share2 className="w-5 h-5" />
+                    Share tonight's pick 🍿
+                  </button>
+                </div>
+
+                <div className="flex justify-center gap-3">
+                  <a 
+                    href={getSocialUrl('whatsapp')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-900 border border-zinc-800 rounded-full text-zinc-400 hover:text-[#25D366] hover:border-[#25D366]/50 transition-all text-xs font-bold"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                  <a 
+                    href={getSocialUrl('twitter')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-900 border border-zinc-800 rounded-full text-zinc-400 hover:text-[#1DA1F2] hover:border-[#1DA1F2]/50 transition-all text-xs font-bold"
+                  >
+                    <Twitter className="w-3.5 h-3.5" />
+                    Twitter
+                  </a>
+                  <button 
+                    onClick={() => copyToClipboard(`🍿 We're watching ${session.winner.title} tonight! ${session.winner.matchScore}% group match on WatchWith. Pick your next movie night too 👉 ${window.location.origin}`)}
+                    className="flex items-center gap-2 px-4 py-2 bg-zinc-900 border border-zinc-800 rounded-full text-zinc-400 hover:text-white hover:border-zinc-600 transition-all text-xs font-bold"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? "Copied!" : "Copy Link"}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1351,11 +1344,11 @@ export default function Session() {
           </div>
 
           {session.status === "results" && (
-            <div className="flex justify-center mt-12">
+            <div className="flex justify-center mt-12 px-4 md:px-0">
               <button
                 onClick={fetchRecommendations}
                 disabled={fetchingMovies}
-                className="group flex items-center gap-3 px-10 py-4 bg-zinc-900 border border-zinc-800 rounded-[2rem] text-zinc-400 hover:text-white hover:border-orange-500/50 transition-all font-black uppercase tracking-tighter text-sm overflow-hidden relative"
+                className="w-full md:w-auto min-h-[48px] group flex items-center justify-center gap-3 px-10 py-4 bg-zinc-900 border border-zinc-800 rounded-[2rem] text-zinc-400 hover:text-white hover:border-orange-500/50 transition-all font-black uppercase tracking-tighter text-sm overflow-hidden relative"
               >
                 <div className="absolute inset-0 bg-orange-500/10 opacity-0 group-hover:opacity-100 transition-opacity" />
                 {fetchingMovies ? (
@@ -1374,14 +1367,28 @@ export default function Session() {
 
       <AnimatePresence>
         {showFeedbackToast && (
-          <motion.div
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className="fixed bottom-0 left-0 right-0 z-[150] px-4 pb-0 pointer-events-none"
-          >
-            <div className="max-w-md mx-auto bg-zinc-900/95 backdrop-blur-2xl border-t border-x border-white/10 rounded-t-[2.5rem] p-8 shadow-[0_-20px_50px_rgba(0,0,0,0.5)] pointer-events-auto">
+          <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowFeedbackToast(false)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              className="relative w-full max-w-md bg-zinc-900/95 backdrop-blur-2xl border border-white/10 rounded-[2.5rem] p-8 shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden"
+            >
+              <button
+                onClick={() => setShowFeedbackToast(false)}
+                className="absolute top-6 right-6 p-2 text-zinc-500 hover:text-white transition-colors"
+              >
+                <X className="w-6 h-6" />
+              </button>
+
               {!feedbackSubmitted ? (
                 <div className="space-y-6">
                   <div className="text-center">
@@ -1443,8 +1450,8 @@ export default function Session() {
                   </p>
                 </motion.div>
               )}
-            </div>
-          </motion.div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

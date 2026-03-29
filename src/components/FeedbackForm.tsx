@@ -43,6 +43,11 @@ export default function FeedbackForm({ sessionId, userName, onSuccess, className
         userName: userName || "Anonymous",
       });
       setSubmitted(true);
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'feedback_submitted');
+      }
       if (onSuccess) onSuccess();
     } catch (err) {
       setError("Something went wrong. Please try again.");

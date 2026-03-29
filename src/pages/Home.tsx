@@ -4,7 +4,7 @@ import { db, handleFirestoreError, OperationType } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "../lib/utils";
-import { Film, ArrowRight, Clapperboard, X, ExternalLink, HelpCircle, Users, Sparkles, MessageCircle, ArrowLeft } from "lucide-react";
+import { Film, ArrowRight, Clapperboard, X, ExternalLink, HelpCircle, Users, Sparkles, MessageCircle, ArrowLeft, Share2, Tv, CheckCircle2, Play } from "lucide-react";
 import FeedbackForm from "../components/FeedbackForm";
 
 export default function Home() {
@@ -75,7 +75,7 @@ export default function Home() {
         creatorName: name,
         createdAt: new Date().toISOString(),
         status: "waiting",
-        expectedParticipants: expectedParticipants || 0,
+        expectedParticipants: expectedParticipants === null ? null : expectedParticipants,
       });
 
       const prefRef = doc(db, "sessions", sessionId, "preferences", "creator");
@@ -85,6 +85,12 @@ export default function Home() {
         services: [],
         submitted: false,
       });
+
+      // @ts-ignore
+      if (typeof window.gtag === 'function') {
+        // @ts-ignore
+        window.gtag('event', 'session_created');
+      }
 
       navigate(`/session/${sessionId}?user=creator`);
     } catch (error) {
@@ -97,7 +103,7 @@ export default function Home() {
   return (
     <div className="relative min-h-screen bg-black text-white overflow-x-hidden">
       {/* Hero Section */}
-      <div className="relative flex flex-col items-center justify-center min-h-screen p-6 text-center overflow-hidden">
+      <div className="relative flex flex-col items-center justify-center min-h-screen px-5 py-6 text-center overflow-hidden">
         {/* Cinematic Backdrop Carousel */}
         <div className="absolute inset-0 z-0">
           <AnimatePresence mode="wait">
@@ -111,7 +117,7 @@ export default function Home() {
                 className="absolute inset-0"
               >
                 <img
-                  src={`https://image.tmdb.org/t/p/original${backdrops[currentBackdropIndex]}`}
+                  src={`https://image.tmdb.org/t/p/w1280${backdrops[currentBackdropIndex]}`}
                   alt="Background"
                   className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
@@ -124,7 +130,7 @@ export default function Home() {
         </div>
 
         {/* Floating Movie Posters Decoration */}
-        <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+        <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden md:block hidden">
           {posters.map((path, i) => {
             const positions = [
               { top: "10%", left: "5%" },
@@ -166,7 +172,7 @@ export default function Home() {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative z-20 max-w-md w-full"
+          className="relative z-20 max-w-md w-full px-5 md:px-0"
         >
           <div className="flex items-center justify-center mb-2 gap-3 relative">
             {/* Ambient Glow behind logo */}
@@ -199,7 +205,7 @@ export default function Home() {
             <div className="space-y-3">
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500 text-left ml-2">How many friends are joining?</p>
               <div className="flex gap-2">
-                {[1, 2, 3, 4, "5+"].map((num) => (
+                {[0, 1, 2, 3, 4, "5+"].map((num) => (
                   <button
                     key={num}
                     type="button"
@@ -220,7 +226,7 @@ export default function Home() {
             <button
               type="submit"
               disabled={loading || !name.trim()}
-              className="w-full bg-white text-black font-bold py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-orange-500 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed group shadow-xl shadow-black/20"
+              className="w-full min-h-[48px] bg-white text-black font-bold py-4 rounded-2xl flex items-center justify-center gap-2 hover:bg-orange-500 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed group shadow-xl shadow-black/20"
             >
               {loading ? (
                 <div className="w-6 h-6 border-2 border-black border-t-transparent rounded-full animate-spin" />
@@ -233,17 +239,17 @@ export default function Home() {
             </button>
           </form>
 
-          <div className="flex items-center justify-center gap-3 mt-4">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-4">
             <button
               onClick={scrollToHowItWorks}
-              className="flex-1 bg-zinc-900/50 backdrop-blur-sm text-white font-bold py-3 px-4 rounded-xl border border-white/10 hover:bg-zinc-800 transition-all text-sm flex items-center justify-center gap-2"
+              className="w-full sm:flex-1 min-h-[48px] bg-zinc-900/50 backdrop-blur-sm text-white font-bold py-3 px-4 rounded-xl border border-white/10 hover:bg-zinc-800 transition-all text-sm flex items-center justify-center gap-2"
             >
               <HelpCircle className="w-4 h-4" />
               How it works
             </button>
             <button
               onClick={() => setShowMadeByModal(true)}
-              className="flex-1 bg-transparent text-white font-bold py-3 px-4 rounded-xl border border-white hover:bg-white/10 transition-all text-sm flex items-center justify-center gap-2"
+              className="w-full sm:flex-1 min-h-[48px] bg-transparent text-white font-bold py-3 px-4 rounded-xl border border-white hover:bg-white/10 transition-all text-sm flex items-center justify-center gap-2"
             >
               Made by
             </button>
@@ -257,41 +263,61 @@ export default function Home() {
       </div>
 
       {/* How It Works Section */}
-      <section ref={howItWorksRef} className="relative z-20 py-24 px-6 bg-zinc-950">
+      <section ref={howItWorksRef} className="relative z-20 py-24 px-5 md:px-6 bg-zinc-950">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-4xl font-black italic uppercase tracking-tighter mb-4">How it works</h2>
             <div className="w-20 h-1 bg-orange-500 mx-auto rounded-full" />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             <div className="bg-zinc-900/50 border border-zinc-800 p-8 rounded-[2rem] hover:border-orange-500/50 transition-all group">
               <div className="w-12 h-12 bg-orange-500/10 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <Film className="w-6 h-6 text-orange-500" />
               </div>
-              <h3 className="text-xl font-bold mb-4">1. Start a movie night</h3>
+              <h3 className="text-xl font-bold mb-4">Step 1: Start a movie night 🎬</h3>
               <p className="text-zinc-400 leading-relaxed">
-                Enter your name and create a room. Share the link with friends.
+                Enter your name, pick how many friends are joining (or go solo), and create your room in one tap.
               </p>
             </div>
 
             <div className="bg-zinc-900/50 border border-zinc-800 p-8 rounded-[2rem] hover:border-orange-500/50 transition-all group">
               <div className="w-12 h-12 bg-orange-500/10 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <Users className="w-6 h-6 text-orange-500" />
+                <Share2 className="w-6 h-6 text-orange-500" />
               </div>
-              <h3 className="text-xl font-bold mb-4">2. Everyone votes</h3>
+              <h3 className="text-xl font-bold mb-4">Step 2: Share with your squad 🔗</h3>
               <p className="text-zinc-400 leading-relaxed">
-                Each person picks their streaming services and what genres they're in the mood for. Takes 30 seconds.
+                Share the room link with friends via WhatsApp, text, or any app. They join instantly — no downloads, no signups.
               </p>
             </div>
 
             <div className="bg-zinc-900/50 border border-zinc-800 p-8 rounded-[2rem] hover:border-orange-500/50 transition-all group">
+              <div className="w-12 h-12 bg-orange-500/10 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                <Tv className="w-6 h-6 text-orange-500" />
+              </div>
+              <h3 className="text-xl font-bold mb-4">Step 3: Everyone picks their vibe 🎭</h3>
+              <p className="text-zinc-400 leading-relaxed">
+                Each person selects the streaming services they have (Netflix, Hulu, Disney+, etc.) and the genres they are in the mood for tonight.
+              </p>
+            </div>
+
+            <div className="bg-zinc-900/50 border border-zinc-800 p-8 rounded-[2rem] hover:border-orange-500/50 transition-all group">
+              <div className="w-12 h-12 bg-orange-500/10 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                <CheckCircle2 className="w-6 h-6 text-orange-500" />
+              </div>
+              <h3 className="text-xl font-bold mb-4">Step 4: Watch the votes come in 🗳️</h3>
+              <p className="text-zinc-400 leading-relaxed">
+                See who has voted in realtime. The host can start once everyone is ready, or jump ahead — you are always in control. Track progress live: 3 of 4 friends have voted.
+              </p>
+            </div>
+
+            <div className="bg-zinc-900/50 border border-zinc-800 p-8 rounded-[2rem] hover:border-orange-500/50 transition-all group lg:col-span-1 md:col-span-2 lg:col-start-2">
               <div className="w-12 h-12 bg-orange-500/10 rounded-2xl flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <Sparkles className="w-6 h-6 text-orange-500" />
               </div>
-              <h3 className="text-xl font-bold mb-4">3. Get your perfect movie</h3>
+              <h3 className="text-xl font-bold mb-4">Step 5: Get your perfect pick 🍿</h3>
               <p className="text-zinc-400 leading-relaxed">
-                Our algorithm finds movies everyone can watch together, ranked by how well they match the group.
+                Our algorithm finds movies available on services your group shares, matched to the genres everyone wants. No more scrolling. No more arguing. Just press play.
               </p>
             </div>
           </div>
