@@ -178,8 +178,18 @@ async function startServer() {
         try {
           const providerRes = await fetch(`https://api.themoviedb.org/3/movie/${m.id}/watch/providers?api_key=${TMDB_API_KEY}`);
           const providerData = await providerRes.json();
-          const usProviders = providerData.results?.US?.flatrate || [];
-          availableOn = usProviders.map((p: any) => p.provider_name);
+          const usResults = providerData.results?.US || {};
+          
+          // Combine flatrate, rent, and buy for better coverage
+          const providers = [
+            ...(usResults.flatrate || []),
+            ...(usResults.rent || []),
+            ...(usResults.buy || [])
+          ];
+          
+          // Get unique provider names
+          const uniqueProviderNames = Array.from(new Set(providers.map((p: any) => p.provider_name)));
+          availableOn = uniqueProviderNames;
         } catch (e) {
           console.error(`Failed to fetch providers for ${m.id}`);
         }
